@@ -1,0 +1,18 @@
+services:
+  xpu:
+    build:
+      context: .
+      dockerfile: Dockerfile.xpu
+    container_name: yolopv2-xpu-xpu
+    working_dir: /workspace
+    tty: true
+    environment:
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib:${LD_LIBRARY_PATH}
+      UR_DEVICE_FILTER: level_zero:gpu
+      SYCL_DEVICE_FILTER: level_zero:gpu
+      ZE_AFFINITY_MASK: "0"
+    devices:
+      - /dev/dxg
+    volumes:
+      - ./:/workspace
+      - /usr/lib/wsl:/usr/lib/wsl:ro

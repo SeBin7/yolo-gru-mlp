@@ -1,0 +1,6 @@
+# 공통 파이썬 의존성 패키지
+pyyaml
+tqdm
+numpy
+opencv-python
+matplotlib

@@ -1,0 +1,75 @@
+# Ubuntu 24.04 (noble)
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# 1) 기본 도구 + 레벨제로더/인텔 GPU 유저모드 드라이버(우분투 기본 저장소)
+#    ※ Intel 전용 repo(=intel-level-zero-gpu, intel-opencl-icd)는 사용하지 않음
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      python3 python3-venv python3-pip python3-dev \
+      build-essential ca-certificates curl git \
+      pkg-config clinfo \
+      libze1 libze-intel-gpu1 ocl-icd-libopencl1; \
+    rm -rf /var/lib/apt/lists/*
+
+# 2) 비루트 개발 사용자
+ARG USER=dev
+ARG UID=1000
+ARG GID=1000
+RUN groupadd -g ${GID} ${USER} && \
+    useradd -m -u ${UID} -g ${GID} -s /bin/bash ${USER}
+USER ${USER}
+WORKDIR /workspace
+
+# 3) 파이썬 가상환경 + PyTorch(XPU) 2.8.0 + torchvision 0.23.0 + torchaudio 2.8.0
+#    그리고 IPEX 2.8.10+xpu (직접 URL 고정)
+ENV VENV=/home/${USER}/.venv
+RUN set -eux; \
+    python3 -m venv ${VENV}; \
+    ${VENV}/bin/pip install --upgrade pip wheel setuptools; \
+    ${VENV}/bin/pip install \
+      "torch==2.8.0" "torchvision==0.23.0" "torchaudio==2.8.0" \
+      --index-url https://download.pytorch.org/whl/xpu; \
+    ${VENV}/bin/pip install \
+      "https://download.pytorch-extension.intel.com/ipex_stable/xpu/intel_extension_for_pytorch-2.8.10%2Bxpu-cp312-cp312-linux_x86_64.whl"
+
+# 4) 편의: PATH 및 WSL 브릿지/Level Zero 기본값
+ENV PATH="${VENV}/bin:${PATH}" \
+    LD_LIBRARY_PATH="/usr/lib/wsl/lib:${LD_LIBRARY_PATH}" \
+    UR_DEVICE_FILTER="level_zero:gpu" \
+    SYCL_DEVICE_FILTER="level_zero:gpu" \
+    ZE_AFFINITY_MASK="0"
+
+# 5) 간단 XPU 도터(컨테이너 안에서 `xpu-doctor` 실행)
+RUN printf '%s\n' \
+'#!/usr/bin/env bash' \
+'set -euo pipefail' \
+'python - <<PY' \
+'import os, ctypes, torch' \
+'print("[torch]", torch.__version__)' \
+'try:' \
+'    import intel_extension_for_pytorch as ipex' \
+'    print("[ipex ]", ipex.__version__)' \
+'except Exception as e:' \
+'    print("[ipex ] import failed:", e)' \
+'for so in ("/usr/lib/wsl/lib/libdxcore.so","libze_loader.so.1","libze_intel_gpu.so.1"):' \
+'    try:' \
+'        ctypes.CDLL(so); print("[SO OK]", so)' \
+'    except OSError as e:' \
+'        print("[SO NG]", so, "=>", e)' \
+'print("[xpu] count=", (torch.xpu.device_count() if hasattr(torch,"xpu") else -1), "avail=", (torch.xpu.is_available() if hasattr(torch,"xpu") else False))' \
+'if hasattr(torch,"xpu") and torch.xpu.is_available():' \
+'    import torch.nn as nn' \
+'    m = nn.Conv2d(3,16,3,padding=1).to(torch.bfloat16)' \
+'    m = m.to("xpu")  # cast-on-CPU -> move-to-XPU (WSL+iGPU는 BF16 안전)' \
+'    x = torch.randn(2,3,224,224,dtype=torch.bfloat16,device="xpu")' \
+'    with torch.inference_mode():' \
+'        y = m(x)' \
+'    print("[BF16 OK]", y.device, y.shape, y.dtype)' \
+'PY' \
+> /home/${USER}/xpu-doctor && chmod +x /home/${USER}/xpu-doctor
+
+# 6) 기본 셸
+CMD ["/bin/bash"]

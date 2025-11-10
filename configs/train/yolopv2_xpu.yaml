@@ -1,0 +1,37 @@
+# configs/train/yolopv2_xpu.yaml
+# (한글 주석) YOLOPv2 XPU 학습 설정 (세그멘테이션 전용: DA + Lane)
+# - 경로는 반드시 실제 폴더 구조에 맞게 수정하세요.
+# - 마스크 파일명은 이미지와 동일한 basename 이어야 하며, 마스크 확장자는 .png 로 가정합니다.
+#   예) images/abc123.jpg  ←→  da/abc123.png, lane/abc123.png
+
+model:
+  # (선택) 모델 하이퍼파라미터. 현재 최소 골격은 기본값으로도 동작합니다.
+  in_ch: 3
+  # widths, depth 등 추가 파라미터가 있어도 무시되거나 기본값 사용됩니다.
+
+train:
+  epochs: 2                 # 처음에는 1~2 epoch로 빠르게 검증
+  batch_size: 4
+  lr: 1.0e-3
+  output_dir: outputs/checkpoints
+  freeze_det: true          # 탐지 헤드 동결(세그 전용 학습이므로 권장)
+
+data:
+  # --- 필수 경로(여기를 실제 경로로 수정하세요) ---
+  # 예시: BDD100K를 커스텀 전처리해 아래 구조로 뒀다고 가정
+  # data/bdd100k/
+  #   images/{train,val}/*.jpg|png
+  #   masks_da/{train,val}/*.png
+  #   masks_lane/{train,val}/*.png
+  train_img_dir: data/bdd100k/images/train
+  train_da_dir:  data/bdd100k/masks_da/train
+  train_lane_dir: data/bdd100k/masks_lane/train
+
+  val_img_dir:   data/bdd100k/images/val
+  val_da_dir:    data/bdd100k/masks_da/val
+  val_lane_dir:  data/bdd100k/masks_lane/val
+  # -------------------------------------------------
+
+  img_size: 224              # 빠른 검증 사이즈(필요시 512/640로 올리세요)
+  mean: [0.485, 0.456, 0.406]
+  std:  [0.229, 0.224, 0.225]
